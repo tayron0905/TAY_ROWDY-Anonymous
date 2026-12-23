@@ -17,13 +17,15 @@ function App() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [adminError, setAdminError] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [savingReply, setSavingReply] = useState(null);
 
   const configMissing = !supabase;
   const count = useMemo(() => message.length, [message]);
 
   async function loadMessages() {
     if (!supabase) return;
-    const { data, error } = await supabase.from('messages').select('id,message,created_at').order('created_at', { ascending: false });
+    const { data, error } = await supabase.from('messages').select('id,message,created_at,reply,replied_at').order('created_at', { ascending: false });
     if (error) setNotice('Nachrichten konnten gerade nicht geladen werden.');
     else setMessages(data || []);
   }
@@ -65,6 +67,8 @@ function App() {
     else await loadMessages();
   }
 
+  async function saveReply(id) { const clean=(replyDrafts[id] || '').trim(); if(!clean || clean.length>1000) return; setSavingReply(id); setAdminError(''); const {error}=await supabase.from('messages').update({reply:clean,replied_at:new Date().toISOString()}).eq('id',id); setSavingReply(null); if(error) setAdminError('Antwort konnte nicht gespeichert werden.'); else await loadMessages(); }
+  async function removeReply(id) { if(!window.confirm('Deine Antwort wirklich entfernen?')) return; const {error}=await supabase.from('messages').update({reply:null,replied_at:null}).eq('id',id); if(error) setAdminError('Antwort konnte nicht entfernt werden.'); else { setReplyDrafts(v=>({...v,[id]:''})); await loadMessages(); } }
   async function logout() { await supabase.auth.signOut(); setSession(null); }
 
   const dateLabel = value => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -90,7 +94,7 @@ function App() {
           </form> : <div className="admin-board">
             <div className="admin-head"><div><h2>Nachrichten verwalten</h2><p>{messages.length} öffentliche Nachrichten</p></div><button className="ghost" onClick={logout}>Abmelden</button></div>
             {adminError && <p className="error">{adminError}</p>}
-            {messages.length === 0 ? <div className="empty panel">Noch keine Nachrichten vorhanden.</div> : messages.map(item => <article className="message-card admin-message" key={item.id}><div className="message-meta"><span>ANONYM</span><time>{dateLabel(item.created_at)}</time></div><p>{item.message}</p><button className="delete-btn" onClick={() => deleteMessage(item.id)}><Trash2 size={15} /> Löschen</button></article>)}
+            {messages.length === 0 ? <div className="empty panel">Noch keine Nachrichten vorhanden.</div> : messages.map(item => <article className="message-card admin-message" key={item.id}><div className="message-meta"><span>ANONYM</span><time>{dateLabel(item.created_at)}</time></div><p>{item.message}</p><div className="reply-editor"><label>DEINE ANTWORT · SICHTBAR FÜR ALLE</label><textarea value={replyDrafts[item.id] ?? item.reply ?? ''} onChange={e => setReplyDrafts(v => ({...v,[item.id]:e.target.value}))} maxLength={1000} placeholder="Schreib deine Antwort als tay_rowdy …"/><div className="reply-actions"><span>{(replyDrafts[item.id] ?? item.reply ?? '').length}/1000</span><button className="primary" disabled={savingReply===item.id || !(replyDrafts[item.id] ?? item.reply ?? '').trim()} onClick={()=>saveReply(item.id)}>{savingReply===item.id?'Speichert …':item.reply?'Antwort aktualisieren':'Antwort veröffentlichen'} <Send size={14}/></button>{item.reply && <button className="delete-btn" onClick={()=>removeReply(item.id)}>Antwort entfernen</button>}</div></div><button className="delete-btn" onClick={()=>deleteMessage(item.id)}><Trash2 size={15}/> Nachricht löschen</button></article>)}}
           </div>}
           <a className="back-link" href="/">← Zur öffentlichen Seite</a>
         </section>
@@ -120,7 +124,7 @@ function App() {
           <section className="feed-section">
             <div className="section-kicker">02 / COMMUNITY</div>
             <div className="section-title-row"><h2>Was andere<br /><span className="accent">geschrieben haben.</span></h2><span className="count-pill">{messages.length} NACHRICHTEN</span></div>
-            {!supabase ? <div className="empty panel">Die Nachrichten werden angezeigt, sobald die Datenbank verbunden ist.</div> : messages.length === 0 ? <div className="empty panel">Noch ist es ruhig hier. Sei die erste Person, die eine Nachricht hinterlässt.</div> : <div className="feed-list">{messages.map((item, index) => <article className="message-card panel" key={item.id}><div className="message-meta"><span>MESSAGE <b>#{String(messages.length - index).padStart(3, '0')}</b></span><time>{dateLabel(item.created_at)}</time></div><p>{item.message}</p><div className="message-foot"><span><span className="live-dot"/> ANONYM GESENDET</span><MessageCircle size={17}/></div></article>)}</div>}
+            {!supabase ? <div className="empty panel">Die Nachrichten werden angezeigt, sobald die Datenbank verbunden ist.</div> : messages.length === 0 ? <div className="empty panel">Noch ist es ruhig hier. Sei die erste Person, die eine Nachricht hinterlässt.</div> : <div className="feed-list">{messages.map((item,index)=><article className="message-card panel" key={item.id}><div className="message-meta"><span>MESSAGE <b>#{String(messages.length-index).padStart(3,'0')}</b></span><time>{dateLabel(item.created_at)}</time></div><p>{item.message}</p><div className="message-foot"><span><span className="live-dot"/> ANONYM GESENDET</span><MessageCircle size={17}/></div>{item.reply && <div className="public-reply"><div className="reply-author"><span className="reply-avatar"><Zap size={13} fill="currentColor"/></span><strong>tay_rowdy</strong><span>ANTWORT</span><time>{item.replied_at ? dateLabel(item.replied_at) : ''}</time></div><p>{item.reply}</p></div>}</article>)}</div>}
           </section>
           <footer><a className="brand" href="#"><span className="brand-mark"><Zap size={15} fill="currentColor"/></span><span>TAY<span className="accent">_</span>ROWDY</span></a><span>DEINE NACHRICHT. DEINE STIMME.</span><a href="/admin">ADMIN <ArrowUpRight size={13}/></a></footer>
         </>
